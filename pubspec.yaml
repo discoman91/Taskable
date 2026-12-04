@@ -1,0 +1,57 @@
+name: taskable
+description: "Taskable : gestion de tâches, import Google Tasks (Windows & Android)."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.8.0 <4.0.0"
+  flutter: ">=3.44.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  material_ui: ^1.11.1
+
+  # État de l'application
+  provider: ^6.1.5
+
+  # Base locale (SQLite)
+  drift: ^2.30.0
+  drift_flutter: ^0.3.1
+  path_provider: ^2.1.6
+  uuid: ^4.5.1
+  shared_preferences: ^2.5.3
+
+  # Sauvegarde / restauration sur fichier
+  file_selector: ^1.0.3
+
+  # Rappels des tâches
+  flutter_local_notifications: ^23.0.3
+  timezone: any
+
+  # Google : connexion, Drive (synchro), Tasks (import)
+  google_sign_in: ^7.2.0                    # Android
+  google_sign_in_platform_interface: ^3.1.0
+  googleapis_auth: ^2.0.0                   # Windows : connexion par le navigateur
+  googleapis: ^17.0.0
+  http: any
+  url_launcher: ^6.3.1
+
+  # Réglages › Langue et région : drapeaux
+  country_flags: ^4.1.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  drift_dev: ^2.30.0
+  build_runner: ^2.7.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    # Options de l'application (menu Développeur).
+    - taskable.ini

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône référencée seulement par son nom (plugin de notifications) :
+     empêche sa suppression lors de la réduction des ressources en release. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_notification" />
