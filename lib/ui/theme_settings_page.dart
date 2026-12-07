@@ -24,7 +24,7 @@ const themeIcons = {
 /// et ferme ; ANNULER ne change rien.
 Future<void> showThemePicker(BuildContext context) async {
   final settings = context.read<Settings>();
-  final picked = await showDisplayMenuDialog<ThemeMode>(
+  final picked = await showScaledDialog<ThemeMode>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(tr('theme.title')),

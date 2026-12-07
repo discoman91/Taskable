@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Généré par tool/generate_icon.py. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#C62828"
+        android:pathData="M33.44,30.72 L46.14,30.72 L46.14,43.42 L33.44,43.42 Z M33.44,47.65 L46.14,47.65 L46.14,60.35 L33.44,60.35 Z M33.44,64.58 L46.14,64.58 L46.14,77.28 L33.44,77.28 Z M55.21,37.07 L58.84,33.44 L63.07,37.67 L72.14,29.81 L75.77,33.44 L63.07,44.93 Z M55.21,54.00 L58.84,50.37 L63.07,54.60 L72.14,46.74 L75.77,50.37 L63.07,61.86 Z M55.21,70.93 L58.84,67.31 L63.07,71.54 L72.14,63.68 L75.77,67.31 L63.07,78.80 Z" />
+</vector>

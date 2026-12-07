@@ -49,6 +49,27 @@ class App extends StatelessWidget {
   }
 }
 
+/// Tailles de police en « Normale ».
+const mainTextSize = 16.0;
+const smallTextSize = 13.0;
+
+/// [theme] dont tout le texte courant est à [smallTextSize] : fiche d'une
+/// tâche, fenêtres de choix des Réglages.
+ThemeData smallTextTheme(ThemeData theme) {
+  TextStyle? small(TextStyle? style) => style?.copyWith(fontSize: smallTextSize);
+  final text = theme.textTheme;
+  return theme.copyWith(
+    textTheme: text.copyWith(
+      titleMedium: small(text.titleMedium),
+      titleSmall: small(text.titleSmall),
+      bodyLarge: small(text.bodyLarge),
+      bodyMedium: small(text.bodyMedium),
+      bodySmall: small(text.bodySmall),
+      labelLarge: small(text.labelLarge),
+    ),
+  );
+}
+
 /// Thème de l'application : palette tirée de la couleur principale, qui est
 /// elle-même la couleur primaire.
 ThemeData appTheme(Color seed, Brightness brightness) {
@@ -61,6 +82,17 @@ ThemeData appTheme(Color seed, Brightness brightness) {
       brightness: brightness,
     ).copyWith(primary: seed, onPrimary: onSeed),
     useMaterial3: true,
+    textTheme: const TextTheme(
+      // Éléments principaux, titres de section, en-têtes et boutons : 16.
+      titleMedium: TextStyle(fontSize: mainTextSize),
+      titleSmall: TextStyle(fontSize: mainTextSize),
+      bodyLarge: TextStyle(fontSize: mainTextSize),
+      bodyMedium: TextStyle(fontSize: mainTextSize),
+      labelLarge: TextStyle(fontSize: mainTextSize),
+      // Détails sous un titre et menu du bas : 13.
+      bodySmall: TextStyle(fontSize: smallTextSize),
+      labelMedium: TextStyle(fontSize: smallTextSize),
+    ),
   );
 }
 
@@ -69,7 +101,7 @@ ThemeData appTheme(Color seed, Brightness brightness) {
 Widget largerTextBuilder(
   BuildContext context,
   Widget? child, {
-  double points = 1,
+  double points = 0,
 }) {
   final media = MediaQuery.of(context);
   return MediaQuery(

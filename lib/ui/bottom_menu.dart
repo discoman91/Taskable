@@ -2,16 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart' show appColor;
 import '../l10n/l10n.dart';
-import 'settings_style.dart';
 
 /// Vues du menu du bas.
 enum HomeView {
   tasks('tab.tasks', Icons.task_alt_outlined, Icons.task_alt),
-  calendar(
-    'calendar.title',
-    Icons.calendar_month_outlined,
-    Icons.calendar_month,
-  ),
+  lists('settings.lists', Icons.list_alt_outlined, Icons.list_alt),
   done('tab.done', Icons.archive_outlined, Icons.archive),
   settings('tab.settings', Icons.settings_outlined, Icons.settings);
 
@@ -22,9 +17,9 @@ enum HomeView {
   final IconData selectedIcon;
 }
 
-/// Menu du bas, style de Snoozable : Tâches et Calendrier à gauche, bouton
+/// Menu du bas, style de Snoozable : Tâches et Listes à gauche, bouton
 /// rond « + » (nouvelle tâche) au centre, Terminées et Réglages à droite ;
-/// pastille derrière l'icône de la vue affichée. Libellés 1 point plus petits.
+/// pastille derrière l'icône de la vue affichée.
 class BottomMenu extends StatelessWidget {
   const BottomMenu({
     super.key,
@@ -87,36 +82,33 @@ class BottomMenu extends StatelessWidget {
       );
     }
 
-    return ShiftedText(
-      points: -1,
-      child: Material(
-        color: scheme.surfaceContainer,
-        child: SafeArea(
-          top: false,
-          child: Row(
-            children: [
-              Expanded(child: item(HomeView.tasks)),
-              Expanded(child: item(HomeView.calendar)),
-              // Nouvelle tâche : bouton rond au centre.
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Tooltip(
-                  message: tr('tab.new'),
-                  child: FloatingActionButton(
-                    heroTag: null,
-                    elevation: 2,
-                    shape: const CircleBorder(),
-                    backgroundColor: appColor,
-                    foregroundColor: Colors.white,
-                    onPressed: onAdd,
-                    child: const Icon(Icons.add, size: 30),
-                  ),
+    return Material(
+      color: scheme.surfaceContainer,
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            Expanded(child: item(HomeView.tasks)),
+            Expanded(child: item(HomeView.lists)),
+            // Nouvelle tâche : bouton rond au centre.
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Tooltip(
+                message: tr('tab.new'),
+                child: FloatingActionButton(
+                  heroTag: null,
+                  elevation: 2,
+                  shape: const CircleBorder(),
+                  backgroundColor: appColor,
+                  foregroundColor: Colors.white,
+                  onPressed: onAdd,
+                  child: const Icon(Icons.add, size: 30),
                 ),
               ),
-              Expanded(child: item(HomeView.done)),
-              Expanded(child: item(HomeView.settings)),
-            ],
-          ),
+            ),
+            Expanded(child: item(HomeView.done)),
+            Expanded(child: item(HomeView.settings)),
+          ],
         ),
       ),
     );

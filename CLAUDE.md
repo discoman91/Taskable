@@ -16,4 +16,14 @@ Architecture et codes visuels repris de `..\Snoozable`.
   `dart run build_runner build` (et `schemaVersion` + migration une fois publiée).
 - Suppressions logiques (`deleted`) pour la synchro ; tâches Google supprimées
   mémorisées (`google_ignored`).
+- Icônes : `tool/generate_icon.py` (une par couleur de `AppAccent`) ; une couleur de
+  plus s'ajoute aussi à `LauncherIcon.kt`, au manifeste et au runner Windows.
+- « Créer un rappel Snoozable » : intent `com.benoit.snoozable.NEW_REMINDER` + extras
+  `title` et `taskId` (gardé par le rappel dans `source` = `taskable:<id>`), lus par
+  `MainActivity.kt` de `..\Snoozable`.
+- **Pas d'échéance, d'alerte, de répétition ni de tâche parente / sous-tâche** (retirées à
+  la demande de Benoît) ; leurs colonnes restent dans la base, inutilisées.
+- Largeur tablette (`twoColumnMinWidth`) : `task_board.dart`, une colonne par liste.
+- Compiler Windows seulement si Benoît le demande expressément.
+- Vocabulaire : « Terminer », « terminée » ; jamais « Achever » (contrairement à Snoozable).
 - Ne pas commiter `config.json`.

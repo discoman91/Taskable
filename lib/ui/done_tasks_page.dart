@@ -8,12 +8,13 @@ import '../l10n/l10n.dart';
 import 'format.dart';
 import 'home_page.dart' show EmptyState;
 import 'list_avatar.dart';
+import 'open_url.dart';
 import 'system_insets.dart';
 import 'task_actions.dart';
 import 'task_list.dart';
 import 'two_columns.dart';
 
-/// Tâches terminées, les plus récemment achevées d'abord. « Supprimer » ou
+/// Tâches terminées, les plus récemment terminées d'abord. « Supprimer » ou
 /// glisser efface ; « Restaurer » les remet à faire.
 class DoneTasksPage extends StatelessWidget {
   const DoneTasksPage({super.key, this.bottomBar});
@@ -103,6 +104,7 @@ class _DoneCard extends StatelessWidget {
                           ),
                         ),
                       ),
+                      TitleUrlButton(task.title),
                     ],
                   ),
                   if (completed != null)

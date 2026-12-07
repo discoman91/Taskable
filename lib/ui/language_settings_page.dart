@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../config/settings.dart';
-import '../data/task_store.dart';
 import '../l10n/l10n.dart';
 import 'language_flag.dart';
 import 'settings_style.dart';
@@ -33,8 +32,7 @@ String languageLabel(AppLanguage language) => switch (language) {
 };
 
 /// Sous-menu des Réglages « Langue » : celle de l'appareil (par défaut) ou une
-/// langue précise. Le changement s'applique tout de suite à l'interface et
-/// aux notifications programmées.
+/// langue précise. Le changement s'applique tout de suite à l'interface.
 class LanguageSettingsPage extends StatelessWidget {
   const LanguageSettingsPage({super.key});
 
@@ -48,11 +46,8 @@ class LanguageSettingsPage extends StatelessWidget {
           groupValue: settings.language,
           onChanged: (language) async {
             if (language == null) return;
-            final store = context.read<TaskStore>();
             await settings.setLanguage(language);
             rebuildAllScreens();
-            // Notifications déjà programmées : refaites dans la nouvelle langue.
-            store.rescheduleAlerts();
           },
           child: ListView(
             children: [

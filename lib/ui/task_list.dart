@@ -7,8 +7,8 @@ import '../data/task_extensions.dart';
 import '../data/task_store.dart';
 import '../l10n/l10n.dart';
 import 'day_groups.dart';
-import 'format.dart';
 import 'list_avatar.dart';
+import 'open_url.dart';
 import 'system_insets.dart';
 import 'task_actions.dart';
 import 'task_edit_page.dart';
@@ -19,9 +19,9 @@ Future<void> openTask(BuildContext context, Task task) => Navigator.of(
   context,
 ).push(MaterialPageRoute(builder: (_) => TaskEditPage(task: task)));
 
-/// Liste des tâches à faire : un encadré par groupe (jour ou liste). Appui :
-/// fiche ; appui long : sélection (cases à cocher, barre REPORTER / ACHEVER) ;
-/// glisser vers la droite : achever, vers la gauche : reporter.
+/// Liste des tâches à faire : un encadré par groupe (liste, ou toutes). Appui :
+/// fiche ; appui long : sélection (cases à cocher, barre TERMINER) ; glisser
+/// vers la droite : terminer.
 class TaskGroupList extends StatelessWidget {
   const TaskGroupList({
     super.key,
@@ -86,20 +86,18 @@ class TaskCard extends StatelessWidget {
                 child: Text(
                   title,
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    color: group.overdue
-                        ? theme.colorScheme.error
-                        : theme.colorScheme.onSurfaceVariant,
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
               )
             else
               const SizedBox(height: 6),
-            for (final line in group.lines)
-              _TaskRow(
-                key: ValueKey(line.task.id),
-                line: line,
+            for (final task in group.tasks)
+              TaskRow(
+                key: ValueKey(task.id),
+                task: task,
                 selecting: selectedIds.isNotEmpty,
-                selected: selectedIds.contains(line.task.id),
+                selected: selectedIds.contains(task.id),
                 onToggle: onToggle,
                 showListIcon: showListIcon,
               ),
@@ -111,47 +109,43 @@ class TaskCard extends StatelessWidget {
   }
 }
 
-class _TaskRow extends StatelessWidget {
-  const _TaskRow({
+/// Ligne d'une tâche.
+class TaskRow extends StatelessWidget {
+  const TaskRow({
     super.key,
-    required this.line,
+    required this.task,
     required this.selecting,
     required this.selected,
     required this.onToggle,
     required this.showListIcon,
   });
 
-  final TaskLine line;
+  /// Colonne de la tablette : ni sélection ni glisser pour terminer, l'appui
+  /// long et le glisser horizontal servant aux colonnes.
+  const TaskRow.inBoard({super.key, required this.task})
+    : selecting = false,
+      selected = false,
+      onToggle = null,
+      showListIcon = false;
+
+  final Task task;
   final bool selecting;
   final bool selected;
-  final ValueChanged<String> onToggle;
+  final ValueChanged<String>? onToggle;
   final bool showListIcon;
 
   @override
   Widget build(BuildContext context) {
-    final task = line.task;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final store = context.watch<TaskStore>();
     final list = store.listById(task.listId);
-    final subtasks = store.subtasksOf(task.id);
     final notes = task.notes.trim();
-    final due = formatTaskDue(task);
-    final overdue = task.isOverdue(DateTime.now());
     final small = theme.textTheme.bodySmall;
 
-    Widget icon(IconData data, String? label, [String? text]) => Padding(
+    Widget icon(IconData data, String label) => Padding(
       padding: const EdgeInsets.only(left: 8),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(data, size: 18, color: scheme.primary, semanticLabel: label),
-          if (text != null) ...[
-            const SizedBox(width: 4),
-            Text(text, style: small?.copyWith(color: scheme.primary)),
-          ],
-        ],
-      ),
+      child: Icon(data, size: 18, color: scheme.primary, semanticLabel: label),
     );
 
     final row = Material(
@@ -162,8 +156,8 @@ class _TaskRow extends StatelessWidget {
           ? Color(list.color).withValues(alpha: 0.22)
           : Colors.transparent,
       child: InkWell(
-        onTap: () => selecting ? onToggle(task.id) : openTask(context, task),
-        onLongPress: () => onToggle(task.id),
+        onTap: () => selecting ? onToggle!(task.id) : openTask(context, task),
+        onLongPress: onToggle == null ? null : () => onToggle!(task.id),
         child: Container(
           decoration: BoxDecoration(
             border: Border(
@@ -173,19 +167,19 @@ class _TaskRow extends StatelessWidget {
               ),
             ),
           ),
-          padding: EdgeInsets.fromLTRB(line.child ? 32 : 0, 2, 4, 2),
+          padding: const EdgeInsets.fromLTRB(0, 2, 4, 2),
           child: Row(
             children: [
               if (selecting)
-                Checkbox(value: selected, onChanged: (_) => onToggle(task.id))
+                Checkbox(value: selected, onChanged: (_) => onToggle!(task.id))
               else
                 IconButton(
                   icon: const Icon(Icons.radio_button_unchecked),
                   color: scheme.onSurfaceVariant,
                   tooltip: tr('action.done'),
-                  onPressed: () => finishTask(context, task),
+                  onPressed: () => askFinish(context, task),
                 ),
-              if (showListIcon && list != null && !line.child) ...[
+              if (showListIcon && list != null) ...[
                 ListAvatar.of(list, size: 22),
                 const SizedBox(width: 10),
               ],
@@ -199,13 +193,6 @@ class _TaskRow extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    if (due.isNotEmpty)
-                      Text(
-                        due,
-                        style: small?.copyWith(
-                          color: overdue ? scheme.error : scheme.onSurface,
-                        ),
-                      ),
                     if (notes.isNotEmpty)
                       Text(
                         notes,
@@ -219,15 +206,9 @@ class _TaskRow extends StatelessWidget {
                   ],
                 ),
               ),
-              if (subtasks.isNotEmpty)
-                icon(
-                  Icons.checklist,
-                  tr('task.subtasks'),
-                  '${subtasks.where((t) => t.done).length}/${subtasks.length}',
-                ),
+              TitleUrlButton(task.title),
               if (task.links != null || task.assignment != null)
                 icon(Icons.link, tr('google.links')),
-              if (task.isRecurring) icon(Icons.repeat, tr('edit.repeat')),
               IconButton(
                 visualDensity: VisualDensity.compact,
                 icon: Icon(task.starred ? Icons.star : Icons.star_border),
@@ -241,28 +222,20 @@ class _TaskRow extends StatelessWidget {
       ),
     );
 
-    Widget background(Alignment alignment, Color color, IconData data) =>
-        Container(
-          color: color,
-          alignment: alignment,
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Icon(data, color: Colors.white),
-        );
-
+    if (onToggle == null) return row;
     return Dismissible(
       key: ValueKey('swipe-${task.id}'),
-      background: background(Alignment.centerLeft, finishGreen, Icons.check),
-      secondaryBackground: background(
-        Alignment.centerRight,
-        pauseRed,
-        Icons.update,
+      direction: DismissDirection.startToEnd,
+      background: Container(
+        color: finishGreen,
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: const Icon(Icons.check, color: Colors.white),
       ),
       // L'action se fait ici : la liste se met à jour d'elle-même.
-      confirmDismiss: (direction) async {
-        final handled = direction == DismissDirection.startToEnd
-            ? await finishTask(context, task)
-            : await postponeTask(context, task);
-        if (handled && selected) onToggle(task.id);
+      confirmDismiss: (_) async {
+        await finishTask(context, task);
+        if (selected) onToggle!(task.id);
         return false;
       },
       child: row,

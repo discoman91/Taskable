@@ -1,8 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
-import '../ui/format.dart';
 import 'accent.dart';
 import 'device_state.dart';
 import 'font_size.dart';
@@ -30,14 +31,11 @@ class Settings extends ChangeNotifier {
   static const _accentKey = 'app_accent';
   static const _fontSizeKey = 'font_size';
   static const _languageKey = 'language';
-  static const _firstWeekdayKey = 'first_weekday';
   static const _hourFormatKey = 'hour_format';
   static const _defaultListKey = 'default_list';
-  static const _allDayKey = 'all_day_alert_minute';
   static const _clockSecondsKey = 'dev_clock_seconds';
-
-  /// Valeur de « Premier jour de la semaine » : comme l'appareil.
-  static const followPhone = 0;
+  static const _interAppKey = 'dev_inter_app';
+  static const _listOrderKey = 'list_order';
 
   ThemeMode _themeMode = ThemeMode.system;
   ThemeMode get themeMode => _themeMode;
@@ -51,25 +49,25 @@ class Settings extends ChangeNotifier {
   AppLanguage _language = AppLanguage.system;
   AppLanguage get language => _language;
 
-  int _firstWeekdayChoice = followPhone;
-  int get firstWeekdayChoice => _firstWeekdayChoice;
-
-  int _firstWeekday = DateTime.monday;
-  int get firstWeekday => _firstWeekday;
-
   ClockFormat _clockFormat = ClockFormat.system;
   ClockFormat get clockFormat => _clockFormat;
 
   String? _defaultListId;
   String? get defaultListId => _defaultListId;
 
-  /// Heure (minutes depuis minuit) des alertes des tâches sans heure.
-  int _allDayMinute = 9 * 60;
-  int get allDayMinute => _allDayMinute;
+  /// Ordre des colonnes de la tablette (identifiants de listes), choisi en
+  /// glissant leurs en-têtes.
+  List<String> _listOrder = const [];
+  List<String> get listOrder => _listOrder;
 
   /// Mode développeur : horloge avec les secondes sur l'accueil.
   bool _clockSeconds = false;
   bool get clockSeconds => _clockSeconds;
+
+  /// Mode développeur : synchro inter-applications (bouton « Créer un rappel
+  /// Snoozable » des tâches).
+  bool _interApp = false;
+  bool get interApp => _interApp;
 
   Future<void> load() async {
     try {
@@ -80,15 +78,17 @@ class Settings extends ChangeNotifier {
       _accent = AppAccent.fromName(prefs.getString(_accentKey));
       _fontSize = FontSizeOption.fromName(prefs.getString(_fontSizeKey));
       _language = AppLanguage.fromCode(prefs.getString(_languageKey));
-      _firstWeekdayChoice = prefs.getInt(_firstWeekdayKey) ?? followPhone;
       _clockFormat = ClockFormat.fromName(prefs.getString(_hourFormatKey));
       _defaultListId = prefs.getString(_defaultListKey);
-      _allDayMinute = prefs.getInt(_allDayKey) ?? 9 * 60;
       _clockSeconds = prefs.getBool(_clockSecondsKey) ?? false;
+      _interApp = prefs.getBool(_interAppKey) ?? false;
+      _listOrder = prefs.getStringList(_listOrderKey) ?? const [];
     } catch (e) {
       debugPrint('Lecture des préférences impossible : $e');
     }
     AppAccent.current = _accent;
+    // Au lancement et après une restauration.
+    unawaited(DeviceState.setAppIcon(_accent.name));
     L10n.apply(_language);
     await refreshRegion();
   }
@@ -120,6 +120,7 @@ class Settings extends ChangeNotifier {
   Future<void> setAccent(AppAccent accent) async {
     _accent = accent;
     AppAccent.current = accent;
+    unawaited(DeviceState.setAppIcon(accent.name));
     await _save(_accentKey, accent.name);
   }
 
@@ -134,12 +135,6 @@ class Settings extends ChangeNotifier {
     await _save(_languageKey, language.code);
   }
 
-  Future<void> setFirstWeekday(int choice) async {
-    _firstWeekdayChoice = choice;
-    await refreshRegion();
-    await _save(_firstWeekdayKey, choice);
-  }
-
   Future<void> setClockFormat(ClockFormat format) async {
     _clockFormat = format;
     await refreshRegion();
@@ -151,9 +146,10 @@ class Settings extends ChangeNotifier {
     await _save(_defaultListKey, id);
   }
 
-  Future<void> setAllDayMinute(int minute) async {
-    _allDayMinute = minute;
-    await _save(_allDayKey, minute);
+  Future<void> setListOrder(List<String> ids) async {
+    _listOrder = ids;
+    notifyListeners();
+    (await SharedPreferences.getInstance()).setStringList(_listOrderKey, ids);
   }
 
   Future<void> setClockSeconds(bool value) async {
@@ -161,23 +157,22 @@ class Settings extends ChangeNotifier {
     await _save(_clockSecondsKey, value);
   }
 
-  /// Langue, premier jour de la semaine et format de l'heure appliqués, selon
-  /// les réglages et l'appareil ; vrai si l'affichage change.
+  Future<void> setInterApp(bool value) async {
+    _interApp = value;
+    await _save(_interAppKey, value);
+  }
+
+  /// Langue et format de l'heure appliqués, selon les réglages et l'appareil ;
+  /// vrai si l'affichage change.
   Future<bool> refreshRegion() async {
     final code = L10n.code;
     L10n.apply(_language);
-    final day = _firstWeekdayChoice == followPhone
-        ? await DeviceState.firstDayOfWeek()
-        : _firstWeekdayChoice;
     final hour24 = switch (_clockFormat) {
       ClockFormat.h24 => true,
       ClockFormat.h12 => false,
       ClockFormat.system => await DeviceState.is24Hour(),
     };
-    final changed =
-        code != L10n.code || day != _firstWeekday || hour24 != L10n.hour24;
-    _firstWeekday = day;
-    WeekStart.first = day;
+    final changed = code != L10n.code || hour24 != L10n.hour24;
     L10n.hour24 = hour24;
     if (changed) notifyListeners();
     return changed;

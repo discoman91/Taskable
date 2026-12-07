@@ -19,5 +19,14 @@ if (-not (Test-Path $generated) -or
     dart run build_runner build
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
+# flutter run lance l'alias LauncherOrange (premier du manifeste) : s'il a
+# ete desactive par le choix d'une autre couleur, il est reactive ; l'appli
+# remet l'icone choisie des qu'elle passe en arriere-plan.
+if ($Device -ne 'windows') {
+    $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
+    if (Test-Path $adb) {
+        & $adb -s $Device shell pm enable com.benoit.taskable/.LauncherOrange 2>&1 | Out-Null
+    }
+}
 flutter run -d $Device --dart-define-from-file=config.json
 exit $LASTEXITCODE

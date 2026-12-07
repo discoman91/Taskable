@@ -7,20 +7,23 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../app.dart' show appColor;
 import '../config/app_config.dart';
 import '../config/app_flags.dart';
+import '../config/device_state.dart';
 import '../config/settings.dart';
 import '../data/database.dart';
+import '../data/shared_text.dart';
 import '../data/task_extensions.dart';
 import '../data/task_store.dart';
 import '../l10n/l10n.dart';
 import 'bottom_menu.dart';
-import 'calendar_page.dart';
+import 'lists_page.dart';
 import 'day_groups.dart';
 import 'done_tasks_page.dart';
 import 'settings_page.dart';
-import 'settings_style.dart';
 import 'task_actions.dart';
+import 'task_board.dart';
 import 'task_edit_page.dart';
 import 'task_list.dart';
+import 'two_columns.dart';
 
 /// Message d'un écran vide.
 class EmptyState extends StatelessWidget {
@@ -65,10 +68,9 @@ class _HomePageState extends State<HomePage> {
   static const _sortKey = 'list_sort';
 
   var _view = HomeView.tasks;
-  late DateTime _calendarDay = DateUtils.dateOnly(DateTime.now());
 
   var _byList = false;
-  var _sort = TaskSort.due;
+  var _sort = TaskSort.created;
   var _starredOnly = false;
   var _searching = false;
   final _search = TextEditingController();
@@ -87,18 +89,22 @@ class _HomePageState extends State<HomePage> {
         _sort = TaskSort.values.asNameMap()[p.getString(_sortKey)] ?? _sort;
       });
     });
-    // Retour dans l'application : région relue, alertes et synchro relancées.
+    // Retour dans l'application : région relue et synchro relancée.
     _lifecycle = AppLifecycleListener(
       onResume: () async {
+        _openShared();
         final settings = context.read<Settings>();
         final store = context.read<TaskStore>();
         await settings.refreshRegion();
-        store.rescheduleAlerts();
+        await store.mergeDuplicateLists();
         await store.syncNow();
         if (mounted) setState(() {});
       },
     );
-    // « En retard » et horloge du mode développeur tenus à jour.
+    // « Partager › Taskable » : au lancement, au retour et en direct.
+    DeviceState.onShared(_openShared);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openShared());
+    // Horloge du mode développeur tenue à jour.
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && (AppFlags.developer || DateTime.now().second == 0)) {
         setState(() {});
@@ -108,6 +114,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    DeviceState.onShared(null);
     _lifecycle.dispose();
     _tick?.cancel();
     _search.dispose();
@@ -119,13 +126,25 @@ class _HomePageState extends State<HomePage> {
     _selected.clear();
   });
 
-  void _add() => Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (_) => TaskEditPage(
-        initialDue: _view == HomeView.calendar ? _calendarDay : null,
+  void _add() => Navigator.of(
+    context,
+  ).push(MaterialPageRoute(builder: (_) => const TaskEditPage()));
+
+  /// Partage reçu : fiche d'une nouvelle tâche préremplie, à enregistrer.
+  Future<void> _openShared() async {
+    final shared = await DeviceState.takeShared();
+    if (shared == null || !mounted) return;
+    final task = sharedTask(shared.subject, shared.text);
+    if (task == null) return;
+    await context.read<TaskStore>().ready;
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) =>
+            TaskEditPage(initialTitle: task.title, initialNotes: task.notes),
       ),
-    ),
-  );
+    );
+  }
 
   void _toggle(String id) => setState(() {
     if (!_selected.remove(id)) _selected.add(id);
@@ -146,15 +165,12 @@ class _HomePageState extends State<HomePage> {
     final menu = BottomMenu(current: _view, onSelect: _select, onAdd: _add);
     final page = switch (_view) {
       HomeView.tasks => _tasksPage(context, menu),
-      HomeView.calendar => CalendarPage(
-        bottomBar: menu,
-        onDayChanged: (day) => _calendarDay = day,
-      ),
+      HomeView.lists => ListsPage(bottomBar: menu),
       HomeView.done => DoneTasksPage(bottomBar: menu),
-      // Réglages : police réduite, menu du bas conservé.
+      // Réglages : menu du bas conservé.
       HomeView.settings => Scaffold(
         bottomNavigationBar: menu,
-        body: const SettingsText(child: SettingsPage()),
+        body: const SettingsPage(),
       ),
     };
     // Retour depuis une autre vue : la liste des tâches.
@@ -177,41 +193,47 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  List<TaskGroup> _groups(TaskStore store) {
+  /// Tâches à faire retenues par la recherche et le filtre des favoris.
+  List<Task> _openTasks(TaskStore store) {
     final query = _searching ? _search.text : '';
-    final open = [
+    return [
       for (final t in store.tasks)
         if (!t.done &&
             (!_starredOnly || t.starred) &&
             matchesQuery(t, query, store.listById(t.listId)?.label))
           t,
     ];
+  }
+
+  List<TaskGroup> _groups(TaskStore store) {
+    final open = _openTasks(store);
     if (_byList) {
       return [
         for (final list in store.lists)
           if (open.any((t) => t.listId == list.id))
             (
               title: list.label,
-              overdue: false,
-              lines: nestTasks([
+              tasks: sortTasks([
                 for (final t in open)
                   if (t.listId == list.id) t,
               ], _sort),
             ),
       ];
     }
-    if (_sort == TaskSort.due) return groupByDay(open, DateTime.now());
     return open.isEmpty
         ? const []
-        : [(title: null, overdue: false, lines: nestTasks(open, _sort))];
+        : [(title: null, tasks: sortTasks(open, _sort))];
   }
 
   Widget _tasksPage(BuildContext context, Widget menu) {
     final store = context.watch<TaskStore>();
-    final groups = _groups(store);
+    // Tablette (ou fenêtre large) : les listes en colonnes.
+    final board = MediaQuery.sizeOf(context).width >= twoColumnMinWidth;
+    final groups = board ? const <TaskGroup>[] : _groups(store);
     final checked = <Task>[
-      for (final t in store.tasks)
-        if (_selected.contains(t.id) && !t.done) t,
+      if (!board)
+        for (final t in store.tasks)
+          if (_selected.contains(t.id) && !t.done) t,
     ];
     final developer = AppFlags.developer;
     final seconds = context.watch<Settings>().clockSeconds;
@@ -300,39 +322,54 @@ class _HomePageState extends State<HomePage> {
               tasks: checked,
               onClose: () => setState(_selected.clear),
             ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-            child: SegmentedButton<bool>(
-              segments: [
-                ButtonSegment(value: false, label: Text(tr('list.modeDate'))),
-                ButtonSegment(value: true, label: Text(tr('list.modeList'))),
-              ],
-              selected: {_byList},
-              showSelectedIcon: false,
-              onSelectionChanged: (s) => _setByList(s.first),
-            ),
-          ),
-          Expanded(
-            child: groups.isEmpty
-                ? EmptyState(
-                    text: tr(
-                      _searching && _search.text.isNotEmpty
-                          ? 'list.search.none'
-                          : 'home.empty',
-                    ),
-                    icon: Icons.task_alt,
-                  )
-                : TaskGroupList(
-                    groups: groups,
-                    selectedIds: _selected,
-                    onToggle: _toggle,
-                    showListIcon: !_byList,
+      body: board
+          ? TaskBoard(
+              lists: store.lists,
+              tasks: sortTasks(_openTasks(store), _sort),
+              sort: _sort,
+              onManualOrder: () {
+                if (_sort != TaskSort.google) _setSort(TaskSort.google);
+              },
+            )
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                  child: SegmentedButton<bool>(
+                    segments: [
+                      ButtonSegment(
+                        value: false,
+                        label: Text(tr('list.modeAll')),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        label: Text(tr('list.modeList')),
+                      ),
+                    ],
+                    selected: {_byList},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (s) => _setByList(s.first),
                   ),
-          ),
-        ],
-      ),
+                ),
+                Expanded(
+                  child: groups.isEmpty
+                      ? EmptyState(
+                          text: tr(
+                            _searching && _search.text.isNotEmpty
+                                ? 'list.search.none'
+                                : 'home.empty',
+                          ),
+                          icon: Icons.task_alt,
+                        )
+                      : TaskGroupList(
+                          groups: groups,
+                          selectedIds: _selected,
+                          onToggle: _toggle,
+                          showListIcon: !_byList,
+                        ),
+                ),
+              ],
+            ),
     );
   }
 }

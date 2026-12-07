@@ -2,9 +2,12 @@
 #define RUNNER_FLUTTER_WINDOW_H_
 
 #include <flutter/dart_project.h>
+#include <flutter/encodable_value.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
 
 #include <memory>
+#include <string>
 
 #include "win32_window.h"
 
@@ -23,6 +26,12 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  // Icône de la fenêtre et de la barre des tâches assortie à la couleur.
+  void SetAppIcon(const std::string& accent);
+
+  // Canal « taskable/system ».
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
+
   // The project to run.
   flutter::DartProject project_;
 

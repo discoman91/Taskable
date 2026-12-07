@@ -14,14 +14,19 @@ import 'task_actions.dart';
 
 /// Réglages › Listes : nom, icône, couleur, liste par défaut, suppression.
 class ListsPage extends StatelessWidget {
-  const ListsPage({super.key});
+  const ListsPage({super.key, this.bottomBar});
+
+  /// Menu du bas quand la page est une vue de l'accueil.
+  final Widget? bottomBar;
 
   @override
   Widget build(BuildContext context) {
     final store = context.watch<TaskStore>();
     return Scaffold(
       appBar: AppBar(title: Text(tr('settings.lists'))),
+      bottomNavigationBar: bottomBar,
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: null,
         icon: const Icon(Icons.add),
         label: Text(tr('lists.new')),
         onPressed: () => Navigator.of(context).push(

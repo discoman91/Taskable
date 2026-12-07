@@ -8,36 +8,28 @@ import 'package:uuid/uuid.dart';
 import '../config/app_config.dart';
 import '../config/settings.dart';
 import '../l10n/l10n.dart';
-import '../notifications/notification_service.dart';
 import '../sync/drive_sync.dart';
 import '../sync/google_auth.dart';
 import '../sync/google_tasks_import.dart';
 import '../sync/merge.dart';
 import 'database.dart';
-import 'recurrence.dart';
-
-/// Sous-tâche saisie dans la fiche ([id] null : nouvelle).
-class SubtaskDraft {
-  SubtaskDraft({this.id, required this.title, this.done = false});
-  final String? id;
-  String title;
-  bool done;
-  bool removed = false;
-}
+import 'duplicate_lists.dart';
+import 'task_extensions.dart';
 
 /// État central : tâches, listes, Google.
 class TaskStore extends ChangeNotifier {
-  TaskStore(this._db, this.notifications, this._auth, this._settings) {
+  TaskStore(this._db, this._auth, this._settings) {
     _tasksSub = _db.watchTasks().listen((list) {
       _tasks = list;
-      _reschedule();
       notifyListeners();
     });
     _listsSub = _db.watchLists().listen((list) {
       _lists = list;
+      if (!_ready.isCompleted) _ready.complete();
       notifyListeners();
     });
-    _settings.addListener(_reschedule);
+    // À l'ouverture : les listes de même nom n'en font plus qu'une.
+    ready.then((_) => mergeDuplicateLists());
     _periodic = Timer.periodic(const Duration(minutes: 5), (_) => syncNow());
     _auth.account().then((a) {
       account = a;
@@ -47,7 +39,6 @@ class TaskStore extends ChangeNotifier {
   }
 
   final AppDatabase _db;
-  final NotificationService notifications;
   final GoogleAuth _auth;
   final Settings _settings;
   static const _uuid = Uuid();
@@ -57,6 +48,11 @@ class TaskStore extends ChangeNotifier {
   late final StreamSubscription<List<TaskList>> _listsSub;
   late final Timer _periodic;
   Timer? _debounce;
+
+  final _ready = Completer<void>();
+
+  /// Listes lues une première fois (la liste des nouvelles tâches est connue).
+  Future<void> get ready => _ready.future;
 
   List<Task> _tasks = [];
   List<TaskList> _lists = [];
@@ -88,37 +84,22 @@ class TaskStore extends ChangeNotifier {
       listById(_settings.defaultListId)?.id ??
       (_lists.isEmpty ? defaultListId : _lists.first.id);
 
-  static String _rank(Task t) =>
-      t.position ?? '~${t.createdAt.toIso8601String()}';
-
-  List<Task> subtasksOf(String id) => [
-    for (final t in _tasks)
-      if (t.parentId == id) t,
-  ]..sort((a, b) => _rank(a).compareTo(_rank(b)));
-
-  void _reschedule() =>
-      unawaited(notifications.reschedule(_tasks, _settings.allDayMinute));
-
-  void rescheduleAlerts() => _reschedule();
-
   // --- Tâches ---------------------------------------------------------------
 
-  /// Tâche vierge (non enregistrée).
-  Task draft({DateTime? dueAt, String? listId, String? parentId}) {
+  /// Tâche vierge (non enregistrée). Les colonnes d'échéance, de répétition et
+  /// de parenté de la base ne servent plus.
+  Task draft() {
     final now = DateTime.now();
     return Task(
       id: _uuid.v4(),
-      listId: listId ?? newTaskListId,
-      parentId: parentId,
+      listId: newTaskListId,
       title: '',
       notes: '',
-      dueAt: dueAt,
       hasTime: false,
       done: false,
       starred: false,
       repeat: Repeat.none,
       repeatInterval: 1,
-      remindBeforeMinutes: dueAt == null ? null : 0,
       deleted: false,
       createdAt: now,
       updatedAt: now,
@@ -128,34 +109,31 @@ class TaskStore extends ChangeNotifier {
   Future<void> _write(Task task) =>
       _db.upsertTask(task.copyWith(updatedAt: DateTime.now()));
 
-  /// Enregistre la fiche d'une tâche et ses sous-tâches.
-  Future<void> save(Task task, [List<SubtaskDraft> subtasks = const []]) async {
+  /// Enregistre la fiche d'une tâche.
+  Future<void> save(Task task) async {
     await _write(task);
-    for (final sub in subtasks) {
-      final old = sub.id == null ? null : await _db.findTask(sub.id!);
-      if (sub.removed) {
-        if (old != null) await _delete(old);
-        continue;
-      }
-      if (sub.title.trim().isEmpty) continue;
-      final base = old ?? draft(listId: task.listId, parentId: task.id);
-      final next = base.copyWith(
-        title: sub.title.trim(),
-        listId: task.listId,
-        done: sub.done,
-        completedAt: Value(
-          sub.done ? base.completedAt ?? DateTime.now() : null,
-        ),
-      );
-      if (old == null || next != old) await _write(next);
-    }
-    // Les autres sous-tâches suivent la liste de leur parente.
-    for (final child in subtasksOf(task.id)) {
-      if (child.listId != task.listId &&
-          !subtasks.any((s) => s.id == child.id)) {
-        await _write(child.copyWith(listId: task.listId));
+    scheduleSync();
+  }
+
+  /// Range les tâches [ordered] dans la liste [listId], dans cet ordre.
+  Future<void> arrange(String listId, List<Task> ordered) async {
+    final now = DateTime.now();
+    final changed = <Task>[];
+    for (final (i, task) in ordered.indexed) {
+      // Même forme que les rangs de Google Tasks.
+      final position = '$i'.padLeft(20, '0');
+      if (task.position != position || task.listId != listId) {
+        changed.add(
+          task.copyWith(
+            listId: listId,
+            position: Value(position),
+            updatedAt: now,
+          ),
+        );
       }
     }
+    if (changed.isEmpty) return;
+    await _db.upsertAll(const [], changed);
     scheduleSync();
   }
 
@@ -164,72 +142,14 @@ class TaskStore extends ChangeNotifier {
     scheduleSync();
   }
 
-  /// ACHEVER. Tâche répétée : l'occurrence est gardée dans les terminées et la
-  /// tâche passe à la suivante ([whole] : la répétition s'arrête). Les
-  /// sous-tâches d'une tâche achevée le sont aussi.
-  Future<void> finish(Task task, {bool whole = false}) async {
-    final now = DateTime.now();
-    final next = whole ? null : rollForward(task, now);
-    if (next != null) {
-      await _write(
-        task.copyWith(
-          id: _uuid.v4(),
-          done: true,
-          completedAt: Value(now),
-          repeat: Repeat.none,
-          parentId: const Value(null),
-          googleId: const Value(null),
-          googleUpdated: const Value(null),
-        ),
-      );
-      final count = task.repeatCount;
-      await _write(
-        task.copyWith(
-          dueAt: Value(next.due),
-          seriesDueAt: const Value(null),
-          repeatCount: Value(count == null ? null : count - next.consumed),
-        ),
-      );
-      for (final child in subtasksOf(task.id)) {
-        if (child.done) {
-          await _write(
-            child.copyWith(done: false, completedAt: const Value(null)),
-          );
-        }
-      }
-    } else {
-      for (final t in [task, ...subtasksOf(task.id).where((c) => !c.done)]) {
-        await _write(
-          t.copyWith(done: true, completedAt: Value(now), repeat: Repeat.none),
-        );
-      }
-    }
+  /// TERMINER.
+  Future<void> finish(Task task) async {
+    await _write(task.copyWith(done: true, completedAt: Value(DateTime.now())));
     scheduleSync();
   }
 
   Future<void> restore(Task task) async {
     await _write(task.copyWith(done: false, completedAt: const Value(null)));
-    final parent = taskById(task.parentId);
-    if (parent != null && parent.done) await restore(parent);
-    scheduleSync();
-  }
-
-  /// REPORTER : nouvelle échéance. La série d'une tâche répétée ne bouge pas.
-  Future<void> postpone(
-    Task task,
-    DateTime due, {
-    required bool hasTime,
-  }) async {
-    await _write(
-      task.copyWith(
-        dueAt: Value(due),
-        hasTime: hasTime,
-        seriesDueAt: Value(
-          task.repeat == Repeat.none ? null : task.seriesDueAt ?? task.dueAt,
-        ),
-        remindBeforeMinutes: Value(task.remindBeforeMinutes ?? 0),
-      ),
-    );
     scheduleSync();
   }
 
@@ -239,11 +159,9 @@ class TaskStore extends ChangeNotifier {
     if (google != null) await _setIgnored({...await ignoredGoogle(), google});
   }
 
-  /// Supprime une tâche et ses sous-tâches.
+  /// Supprime une tâche.
   Future<void> delete(Task task) async {
-    for (final t in [...subtasksOf(task.id), task]) {
-      await _delete(t);
-    }
+    await _delete(task);
     scheduleSync();
   }
 
@@ -274,6 +192,25 @@ class TaskStore extends ChangeNotifier {
       if (t.listId == list.id) await _delete(t);
     }
     await saveList(list.copyWith(deleted: true));
+  }
+
+  /// Fusionne les listes ayant le même nom.
+  Future<void> mergeDuplicateLists() async {
+    if (await _mergeDuplicates()) scheduleSync();
+  }
+
+  Future<bool> _mergeDuplicates() async {
+    final merge = mergeSameNameLists(
+      await _db.allLists(),
+      await _db.allTasks(),
+      label: (l) => l.label,
+      now: DateTime.now(),
+    );
+    if (merge.moved.isEmpty) return false;
+    await _db.upsertAll(merge.lists, merge.tasks);
+    final preferred = merge.moved[_settings.defaultListId];
+    if (preferred != null) await _settings.setDefaultListId(preferred);
+    return true;
   }
 
   // --- Sauvegarde -----------------------------------------------------------
@@ -398,6 +335,10 @@ class TaskStore extends ChangeNotifier {
         ).merge(merged);
         await _db.upsertAll(fresh.lists, fresh.tasks);
         await _setIgnored(fresh.ignoredGoogle);
+        // Doublons venus d'un autre appareil : fusionnés puis renvoyés.
+        if (await _mergeDuplicates()) {
+          _debounce = Timer(const Duration(seconds: 3), syncNow);
+        }
         lastSync = DateTime.now();
       } finally {
         client.close();
@@ -421,6 +362,7 @@ class TaskStore extends ChangeNotifier {
           now: DateTime.now(),
         );
         await _db.upsertAll(plan.lists, plan.tasks);
+        await _mergeDuplicates();
         result = plan;
       } finally {
         client.close();
@@ -436,7 +378,6 @@ class TaskStore extends ChangeNotifier {
     _listsSub.cancel();
     _periodic.cancel();
     _debounce?.cancel();
-    _settings.removeListener(_reschedule);
     super.dispose();
   }
 }

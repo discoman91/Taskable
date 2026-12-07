@@ -126,6 +126,5 @@ Future<void> restoreBackup(BuildContext context) async {
   await settings.load();
   await settings.refreshRegion();
   rebuildAllScreens();
-  store.rescheduleAlerts();
   _tell(messenger, tr('backup.restore.done', {'n': count}));
 }

@@ -4,6 +4,7 @@ import 'package:googleapis/tasks/v1.dart' as g;
 import 'package:http/http.dart' as http;
 
 import '../data/database.dart';
+import '../data/duplicate_lists.dart';
 import '../data/lists.dart';
 
 /// Une liste Google Tasks et toutes ses tâches.
@@ -86,7 +87,18 @@ ImportResult planImport(
     final googleListId = entry.list.id!;
     final title = entry.list.title ?? '';
     var list = listByGoogle[googleListId];
-    if (list == null || list.deleted) {
+    // Liste supprimée (fusionnée) dont une autre porte le nom : ses tâches y
+    // vont, elle n'est pas recréée.
+    final twin = list?.deleted != true
+        ? null
+        : lists
+              .where(
+                (l) => !l.deleted && listNameKey(l.name) == listNameKey(title),
+              )
+              .firstOrNull;
+    if (twin != null) {
+      list = twin;
+    } else if (list == null || list.deleted) {
       list = TaskList(
         id: list?.id ?? 'g_$googleListId',
         name: title,

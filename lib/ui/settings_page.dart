@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -12,17 +11,14 @@ import '../l10n/l10n.dart';
 import 'about_page.dart';
 import 'backup_page.dart';
 import 'developer_page.dart';
-import 'format.dart';
 import 'google_page.dart';
 import 'language_flag.dart';
 import 'language_settings_page.dart';
 import 'lists_page.dart';
-import 'permissions_page.dart';
 import 'settings_style.dart';
 import 'system_insets.dart';
 import 'theme_settings_page.dart';
 import 'two_columns.dart';
-import 'wheel_time_picker.dart';
 
 /// Titre d'une section des Réglages, dans la couleur du thème.
 class SettingsSection extends StatelessWidget {
@@ -68,38 +64,30 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = context.watch<Settings>();
     final store = context.watch<TaskStore>();
-    final android = defaultTargetPlatform == TargetPlatform.android;
     final defaultList = store.listById(store.newTaskListId);
 
     final left = <Widget>[
       const Divider(height: 8),
-      // Section Affichage : police 1 point plus petite.
-      DisplayMenuText(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SettingsSection(tr('settings.display')),
-            _tile(
-              context,
-              icon: Icons.palette_outlined,
-              title: tr('settings.personalization'),
-              subtitle:
-                  '${themeLabels[settings.themeMode]} · '
-                  '${tr('settings.fontSummary', {'size': settings.fontSize.label})} · '
-                  '${settings.accent.label}',
-              onTap: () => _open(context, const _PersonalizationPage()),
-            ),
-            _tile(
-              context,
-              icon: Icons.public,
-              title: tr('settings.region'),
-              subtitle: settings.language == AppLanguage.system
-                  ? tr('common.default')
-                  : languageLabel(settings.language),
-              onTap: () => _open(context, const _RegionPage()),
-            ),
-          ],
-        ),
+      // Section Affichage.
+      SettingsSection(tr('settings.display')),
+      _tile(
+        context,
+        icon: Icons.palette_outlined,
+        title: tr('settings.personalization'),
+        subtitle:
+            '${themeLabels[settings.themeMode]} · '
+            '${tr('settings.fontSummary', {'size': settings.fontSize.label})} · '
+            '${settings.accent.label}',
+        onTap: () => _open(context, const _PersonalizationPage()),
+      ),
+      _tile(
+        context,
+        icon: Icons.public,
+        title: tr('settings.region'),
+        subtitle: settings.language == AppLanguage.system
+            ? tr('common.default')
+            : languageLabel(settings.language),
+        onTap: () => _open(context, const _RegionPage()),
       ),
       const Divider(height: 8),
       SettingsSection(tr('settings.tasksSection')),
@@ -111,24 +99,6 @@ class SettingsPage extends StatelessWidget {
             '${trPlural('settings.lists.count', store.lists.length)}'
             '${defaultList == null ? '' : ' · ${defaultList.label}'}',
         onTap: () => _open(context, const ListsPage()),
-      ),
-      _tile(
-        context,
-        icon: Icons.alarm,
-        title: tr('settings.allDayAlert'),
-        subtitle: minuteLabel(settings.allDayMinute),
-        onTap: () async {
-          final time = await showWheelTimePicker(
-            context,
-            initial: TimeOfDay(
-              hour: settings.allDayMinute ~/ 60,
-              minute: settings.allDayMinute % 60,
-            ),
-          );
-          if (time != null) {
-            await settings.setAllDayMinute(time.hour * 60 + time.minute);
-          }
-        },
       ),
     ];
 
@@ -155,13 +125,6 @@ class SettingsPage extends StatelessWidget {
       ),
       const Divider(height: 8),
       SettingsSection(tr('settings.otherSection')),
-      if (android)
-        _tile(
-          context,
-          icon: Icons.verified_user_outlined,
-          title: tr('permissions.title'),
-          onTap: () => _open(context, const PermissionsPage()),
-        ),
       _tile(
         context,
         icon: Icons.info_outline,
@@ -227,7 +190,7 @@ Future<T?> _pick<T>(
   required T current,
   required List<T> values,
   required Widget Function(T value) tile,
-}) => showDisplayMenuDialog<T>(
+}) => showScaledDialog<T>(
   context: context,
   builder: (context) => AlertDialog(
     title: Text(title),
@@ -298,76 +261,55 @@ class _PersonalizationPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<Settings>();
+    // Deux colonnes sur tablette.
+    final tiles = <Widget>[
+      _tile(
+        context,
+        icon: themeIcons[settings.themeMode]!,
+        title: tr('theme.title'),
+        subtitle: themeLabels[settings.themeMode],
+        onTap: () => showThemePicker(context),
+      ),
+      _tile(
+        context,
+        icon: Icons.format_size,
+        title: tr('settings.fontSize'),
+        subtitle: settings.fontSize.label,
+        onTap: () => _pickFontSize(context),
+      ),
+      ListTile(
+        leading: const Icon(Icons.palette_outlined),
+        title: Text(tr('accent.title')),
+        subtitle: Text(settings.accent.label),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(radius: 9, backgroundColor: settings.accent.color),
+            const SettingsTrailing(Icons.chevron_right),
+          ],
+        ),
+        onTap: () => _pickAccent(context),
+      ),
+    ];
     return Scaffold(
       appBar: AppBar(title: Text(tr('settings.personalization'))),
       body: settingsTileTheme(
         context,
-        child: ListView(
-          children: [
-            _tile(
-              context,
-              icon: themeIcons[settings.themeMode]!,
-              title: tr('theme.title'),
-              subtitle: themeLabels[settings.themeMode],
-              onTap: () => showThemePicker(context),
-            ),
-            _tile(
-              context,
-              icon: Icons.format_size,
-              title: tr('settings.fontSize'),
-              subtitle: settings.fontSize.label,
-              onTap: () => _pickFontSize(context),
-            ),
-            ListTile(
-              leading: const Icon(Icons.palette_outlined),
-              title: Text(tr('accent.title')),
-              subtitle: Text(settings.accent.label),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircleAvatar(
-                    radius: 9,
-                    backgroundColor: settings.accent.color,
-                  ),
-                  const SettingsTrailing(Icons.chevron_right),
-                ],
-              ),
-              onTap: () => _pickAccent(context),
-            ),
-          ],
+        child: AdaptiveColumnsList(
+          itemCount: tiles.length,
+          itemBuilder: (context, i) => tiles[i],
         ),
       ),
     );
   }
 }
 
-/// « Langue et région » : premier jour de la semaine, format de l'heure,
-/// langue.
+/// « Langue et région » : format de l'heure, langue.
 class _RegionPage extends StatelessWidget {
   const _RegionPage();
 
-  Future<void> _pickFirstWeekday(BuildContext context) async {
-    final settings = context.read<Settings>();
-    final picked = await _pick<int>(
-      context,
-      title: tr('settings.firstWeekday'),
-      current: settings.firstWeekdayChoice,
-      values: const [Settings.followPhone, DateTime.monday, DateTime.sunday],
-      tile: (d) => RadioListTile<int>(
-        value: d,
-        title: Text(
-          d == Settings.followPhone ? tr('hourFormat.system') : weekDayName(d),
-        ),
-      ),
-    );
-    if (picked == null) return;
-    await settings.setFirstWeekday(picked);
-    rebuildAllScreens();
-  }
-
   Future<void> _pickClockFormat(BuildContext context) async {
     final settings = context.read<Settings>();
-    final store = context.read<TaskStore>();
     final picked = await _pick<ClockFormat>(
       context,
       title: tr('settings.hourFormat'),
@@ -378,7 +320,6 @@ class _RegionPage extends StatelessWidget {
     if (picked == null || picked == settings.clockFormat) return;
     await settings.setClockFormat(picked);
     rebuildAllScreens();
-    store.rescheduleAlerts();
   }
 
   @override
@@ -390,15 +331,6 @@ class _RegionPage extends StatelessWidget {
         context,
         child: ListView(
           children: [
-            _tile(
-              context,
-              icon: Icons.calendar_view_week_outlined,
-              title: tr('settings.firstWeekday'),
-              subtitle: settings.firstWeekdayChoice == Settings.followPhone
-                  ? '${tr('common.default')} (${weekDayName(settings.firstWeekday)})'
-                  : weekDayName(settings.firstWeekday),
-              onTap: () => _pickFirstWeekday(context),
-            ),
             _tile(
               context,
               icon: Icons.schedule,
